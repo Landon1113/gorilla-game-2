@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>MONKE 3D — Online Parkour Forest</title>
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    body, html { width: 100%; height: 100%; overflow: hidden; background: #0b1911; font-family: 'Segoe UI', system-ui, sans-serif; }
+    #game-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+    /* Compact Collapsible HUD */
+    #hud-wrapper {
+      position: fixed; top: 12px; left: 12px; z-index: 20;
+      display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+      pointer-events: none;
+    }
+    #hud-toggle {
+      pointer-events: auto;
+      background: rgba(12, 26, 18, 0.85); color: #6ee787;
+      border: 1px solid rgba(110, 231, 135, 0.4); border-radius: 99px;
+      padding: 6px 12px; font-size: 12px; font-weight: 800; cursor: pointer;
+      display: flex; align-items: center; gap: 6px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.45);
+    }
+    #hud-body {
+      pointer-events: auto;
+      background: rgba(12, 26, 18, 0.82); backdrop-filter: blur(8px);
+      border: 1px solid rgba(110, 231, 135, 0.3); border-radius: 12px;
+      padding: 10px 12px; width: 255px; color: #e2f8ea;
+      font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+    #hud-body.collapsed { display: none; }
+
+    .section-title { font-size: 10px; text-transform: uppercase; letter-spacing: 0.8px; color: #86efac; font-weight: 800; margin-bottom: 4px; }
+    .room-row { display: flex; gap: 5px; margin-bottom: 6px; }
+    input[type="text"] {
+      flex: 1; min-width: 0; background: rgba(0,0,0,0.45); color: #fff;
+      border: 1px solid rgba(110, 231, 135, 0.35); border-radius: 7px;
+      padding: 5px 8px; font-size: 12px; font-weight: 700; outline: none;
+    }
+    button.btn {
+      background: #16a34a; color: #fff; border: none; border-radius: 7px;
+      padding: 5px 9px; font-size: 11px; font-weight: 800; cursor: pointer;
+      white-space: nowrap; transition: transform 0.08s, background 0.15s;
+    }
+    button.btn:active { transform: scale(0.96); }
+    button.btn.blue { background: #2563eb; }
+    button.btn.slate { background: #334155; }
+    .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 6px; }
+
+    /* Connected Players List */
+    #player-list {
+      margin-top: 8px; padding-top: 7px; border-top: 1px solid rgba(255,255,255,0.12);
+      max-height: 95px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px;
+    }
+    .player-item {
+      display: flex; align-items: center; gap: 6px; font-size: 11px;
+      background: rgba(255,255,255,0.06); padding: 3px 7px; border-radius: 6px;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #4ade80; flex-shrink: 0; }
+    #net-status { font-size: 10px; color: #a7f3d0; margin-top: 4px; }
+
+    /* Controls: Left Stick + Right Jump Button */
+    #left-joy-zone {
+      position: fixed; bottom: 26px; left: 26px; width: 136px; height: 136px;
+      border-radius: 50%; background: rgba(15, 34, 22, 0.45);
+      border: 2px solid rgba(110, 231, 135, 0.45);
+      box-shadow: inset 0 0 18px rgba(0,0,0,0.45);
+      touch-action: none; display: flex; align-items: center; justify-content: center; z-index: 15;
+    }
+    #left-knob {
+      width: 56px; height: 56px; border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #4ade80, #15803d);
+      border: 2px solid #bbf7d0; box-shadow: 0 5px 12px rgba(0,0,0,0.55);
+      pointer-events: none;
+    }
+    #jump-btn {
+      position: fixed; bottom: 34px; right: 30px; width: 96px; height: 96px;
+      border-radius: 50%; background: radial-gradient(circle at 35% 35%, #22c55e, #15803d);
+      border: 3px solid #bbf7d0; color: #fff; font-size: 15px; font-weight: 900;
+      letter-spacing: 0.8px; box-shadow: 0 8px 20px rgba(0,0,0,0.55);
+      touch-action: none; cursor: pointer; z-index: 15;
+      display: flex; align-items: center; justify-content: center;
+    }
+    #jump-btn:active, #jump-btn.pressed { transform: scale(0.92); background: #16a34a; }
+
+    #crosshair {
+      position: fixed; top: 50%; left: 50%; width: 8px; height: 8px;
+      margin: -4px 0 0 -4px; border-radius: 50%;
+      border: 1.5px solid rgba(255,255,255,0.5); pointer-events: none; z-index: 10;
+    }
+    #tip-banner {
+      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+      background: rgba(12, 26, 18, 0.7); color: #bbf7d0; padding: 4px 12px;
+      border-radius: 99px; font-size: 11px; pointer-events: none; white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+
+<canvas id="game-canvas"></canvas>
+<div id="crosshair"></div>
+
+<!-- Collapsible Compact HUD -->
+<div id="hud-wrapper">
+  <button id="hud-toggle">▼ 🦍 MONKE ONLINE (<span id="player-count">1</span>)</button>
+  <div id="hud-body">
+    <div class="section-title">Multiplayer Room</div>
+    <div class="room-row">
+      <input type="text" id="room-input" placeholder="Room Code" maxlength="16" />
+      <button class="btn" id="btn-join">Join</button>
+    </div>
+    <div class="btn-grid">
+      <button class="btn blue" id="btn-share">🔗 Share to Friend</button>
+      <button class="btn slate" id="btn-respawn">🏔️ Stump Spawn</button>
+    </div>
+    <div id="net-status">Connecting to lobby...</div>
+
+    <div id="player-list">
+      <div class="section-title" style="margin-top:2px;">Connected Players</div>
+      <div id="players-container"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Decoupled Left Movement Stick & Right Jump Button -->
+<div id="left-joy-zone"><div id="left-knob"></div></div>
+<button id="jump-btn">JUMP</button>
+<div id="tip-banner">Left Stick: Move • Drag Screen: Turn Camera • Push into Trees/Walls to Climb</div>
+
+<script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+    }
+  }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+class SoundFX {
+  constructor() { this.ctx = null; this.lastStep = 0; }
+  init() {
+    if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+  }
+  playTone(freqStart, freqEnd, dur, type = 'sine', vol = 0.2) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freqStart, now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(freqEnd, 20), now + dur);
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    osc.connect(gain); gain.connect(this.ctx.destination);
+    osc.start(now); osc.stop(now + dur + 0.02);
+  }
+  step(mat = 'grass') {
+    if (!this.ctx) return;
+    const now = performance.now();
+    if (now - this.lastStep < 260) return;
+    this.lastStep = now;
+    if (mat === 'wood') this.playTone(170, 75, 0.09, 'triangle', 0.22);
+    else if (mat === 'stone') this.playTone(320, 110, 0.07, 'sine', 0.18);
+    else this.playTone(110, 45, 0.1, 'sine', 0.2);
+  }
+  jump() { this.playTone(150, 340, 0.16, 'sine', 0.22); }
+  bounce() { this.playTone(140, 520, 0.25, 'sine', 0.32); }
+  respawn() { this.playTone(440, 220, 0.28, 'triangle', 0.22); }
+}
+const sfx = new SoundFX();
+
+function makeTex(kind, rx = 1, ry = 1) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const g = c.getContext('2d');
+  if (kind === 'grass') {
+    g.fillStyle = '#2d5a27'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 4500; i++) {
+      g.fillStyle = Math.random() > 0.5 ? '#3f7d34' : '#21451c';
+      g.fillRect(Math.random() * 256, Math.random() * 256, 2, 5);
+    }
+  } else if (kind === 'bark') {
+    g.fillStyle = '#4a3222'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 400; i++) {
+      g.fillStyle = Math.random() > 0.5 ? '#362215' : '#61432e';
+      g.fillRect(Math.random() * 256, Math.random() * 256, 4, 42);
+    }
+  } else if (kind === 'wood') {
+    g.fillStyle = '#8b5a2b'; g.fillRect(0, 0, 256, 256);
+    for (let p = 0; p < 4; p++) {
+      g.fillStyle = p % 2 ? '#9c6633' : '#7a4d22';
+      g.fillRect(0, p * 64, 256, 62);
+      g.fillStyle = '#3b210d'; g.fillRect(0, p * 64 + 62, 256, 2);
+    }
+  } else if (kind === 'stone') {
+    g.fillStyle = '#64748b'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 800; i++) {
+      g.fillStyle = Math.random() > 0.5 ? '#475569' : '#94a3b8';
+      g.beginPath(); g.arc(Math.random() * 256, Math.random() * 256, 2 + Math.random() * 5, 0, Math.PI * 2); g.fill();
+    }
+  } else if (kind === 'fur') {
+    g.fillStyle = '#15803d'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 4500; i++) {
+      g.fillStyle = Math.random() > 0.5 ? '#22c55e' : '#14532d';
+      g.fillRect(Math.random() * 256, Math.random() * 256, 2, 7);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(rx, ry);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const canvas = document.getElementById('game-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#7dd3fc');
+scene.fog = new THREE.FogExp2('#86efac', 0.0075);
+
+const camera = new THREE.PerspectiveCamera(78, window.innerWidth / window.innerHeight, 0.1, 300);
+
+scene.add(new THREE.HemisphereLight('#e0f2fe', '#14532d', 1.0));
+const sun = new THREE.DirectionalLight('#fef08a', 2.0);
+sun.position.set(45, 80, 35);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+const sd = 75;
+sun.shadow.camera.left = -sd; sun.shadow.camera.right = sd;
+sun.shadow.camera.top = sd; sun.shadow.camera.bottom = -sd;
+scene.add(sun);
+
+const mats = {
+  grass: new THREE.MeshStandardMaterial({ map: makeTex('grass', 36, 36), roughness: 0.9 }),
+  bark: new THREE.MeshStandardMaterial({ map: makeTex('bark', 2, 6), roughness: 0.88 }),
+  wood: new THREE.MeshStandardMaterial({ map: makeTex('wood', 2, 2), roughness: 0.78 }),
+  stone: new THREE.MeshStandardMaterial({ map: makeTex('stone', 5, 5), roughness: 0.85 }),
+  leaves: new THREE.MeshStandardMaterial({ color: '#16a34a', roughness: 0.8 }),
+  fur: new THREE.MeshStandardMaterial({ map: makeTex('fur', 2, 2), roughness: 0.72 }),
+  palm: new THREE.MeshStandardMaterial({ color: '#86efac', roughness: 0.65 }),
+  bounce: new THREE.MeshStandardMaterial({ color: '#f43f5e', emissive: '#881337', roughness: 0.3 }),
+  water: new THREE.MeshStandardMaterial({ color: '#38bdf8', transparent: true, opacity: 0.78, roughness: 0.15 })
+};
+
+const colliders = [];
+
+function addSolidBox(w, h, d, x, y, z, material, matName = 'wood', bounce = 0) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  colliders.push({
+    min: new THREE.Vector3(x - w / 2, y - h / 2, z - d / 2),
+    max: new THREE.Vector3(x + w / 2, y + h / 2, z + d / 2),
+    mat: matName,
+    bounce
+  });
+  return mesh;
+}
+
+const MAP_LIMIT = 92;
+
+// Ground Floor & Perimeter Canyon Walls
+addSolidBox(190, 2, 190, 0, -1, 0, mats.grass, 'grass');
+addSolidBox(190, 30, 4, 0, 14, -94, mats.stone, 'stone');
+addSolidBox(190, 30, 4, 0, 14, 94, mats.stone, 'stone');
+addSolidBox(4, 30, 190, -94, 14, 0, mats.stone, 'stone');
+addSolidBox(4, 30, 190, 94, 14, 0, mats.stone, 'stone');
+
+// Central Stump Spawn Hub
+addSolidBox(13, 4.5, 13, 0, 2.25, -18, mats.bark, 'wood');
+addSolidBox(14, 0.5, 14, 0, 4.75, -18, mats.wood, 'wood');
+addSolidBox(3.2, 1.4, 3.2, -8.5, 0.7, -15, mats.wood, 'wood');
+addSolidBox(3.2, 2.8, 3.2, -8.5, 1.4, -18.5, mats.wood, 'wood');
+
+// Parkour Obstacle Zone 1: Double Wall-Climb Chute
+addSolidBox(1.2, 18, 14, -24, 9, -6, mats.wood, 'wood');
+addSolidBox(1.2, 18, 14, -19.2, 9, -6, mats.wood, 'wood');
+
+// Parkour Obstacle Zone 2: Stepping Stone Pillars & Balance Beams
+const pillars = [
+  [10, 2.2, -6], [14, 3.8, -4], [18, 5.4, -2], [22, 7.0, 1], [26, 8.6, 5]
+];
+pillars.forEach(([px, py, pz]) => addSolidBox(2.6, py, 2.6, px, py / 2, pz, mats.stone, 'stone'));
+addSolidBox(12, 0.5, 0.85, 33, 8.6, 5, mats.wood, 'wood');
+addSolidBox(0.85, 0.5, 14, 39, 9.6, 12, mats.wood, 'wood');
+addSolidBox(14, 0.5, 0.85, 32, 10.6, 19, mats.wood, 'wood');
+
+// Parkour Obstacle Zone 3: Hurdle Logs & Sloped Jump Ramps
+for (let h = 0; h < 5; h++) {
+  addSolidBox(8, 1.1 + h * 0.35, 1.2, -10 + h * 4, (1.1 + h * 0.35) / 2, 16 + h * 5, mats.bark, 'wood');
+}
+addSolidBox(6, 1.5, 6, -34, 0.75, 22, mats.stone, 'stone');
+addSolidBox(6, 3.5, 6, -34, 1.75, 28, mats.stone, 'stone');
+addSolidBox(6, 6.0, 6, -34, 3.0, 34, mats.stone, 'stone');
+addSolidBox(6, 9.0, 6, -28, 4.5, 34, mats.stone, 'stone');
+
+// Bounce Mushroom Pads
+[[-14, 0.4, 4], [18, 0.4, 18], [-26, 0.4, -24], [32, 0.4, -24]].forEach(([bx, by, bz]) => {
+  addSolidBox(3.2, 0.8, 3.2, bx, by, bz, mats.bounce, 'bounce', 15.5);
+});
+
+// Decorative Forest Pond Clearing
+const pond = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 7.5, 0.15, 24), mats.water);
+pond.position.set(16, 0.08, -28);
+scene.add(pond);
+
+// Climbable Giant Trees (Solid Trunks + Foliage Crowns, NO Platforms)
+const trees = [
+  [-16, -34, 24, 1.5], [14, -42, 26, 1.7], [38, -14, 25, 1.6],
+  [44, 28, 28, 1.8], [8, 42, 24, 1.5], [-18, 46, 27, 1.7],
+  [-46, 10, 25, 1.6], [-48, -26, 26, 1.7], [0, 56, 28, 1.8],
+  [54, 4, 25, 1.6], [-36, -46, 27, 1.8], [52, -38, 26, 1.7]
+];
+trees.forEach(([tx, tz, th, tr]) => {
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(tr * 0.9, tr * 1.1, th, 12), mats.bark);
+  trunk.position.set(tx, th / 2, tz);
+  trunk.castShadow = true; trunk.receiveShadow = true;
+  scene.add(trunk);
+
+  colliders.push({
+    min: new THREE.Vector3(tx - tr, 0, tz - tr),
+    max: new THREE.Vector3(tx + tr, th, tz + tr),
+    mat: 'wood',
+    bounce: 0
+  });
+
+  for (let c = 0; c < 3; c++) {
+    const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(4.6 - c * 0.6, 1), mats.leaves);
+    crown.position.set(tx + (c - 1) * 1.4, th + c * 1.6, tz + (1 - c) * 1.2);
+    crown.castShadow = true;
+    scene.add(crown);
+  }
+});
+
+// First-Person Green Gorilla & Arms
+const SPAWN_POS = new THREE.Vector3(0, 6.2, -18);
+const player = {
+  pos: SPAWN_POS.clone(),
+  vel: new THREE.Vector3(),
+  yaw: 0,
+  pitch: -0.05,
+  radius: 0.55,
+  height: 1.5,
+  grounded: false,
+  climbing: false
+};
+
+const armsGroup = new THREE.Group();
+camera.add(armsGroup);
+scene.add(camera);
+
+function buildArm(side) {
+  const g = new THREE.Group();
+  const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.45, 6, 10), mats.fur);
+  upper.position.set(0, -0.15, -0.2);
+  upper.rotation.x = Math.PI / 3;
+  const fore = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.48, 6, 10), mats.fur);
+  fore.position.set(0, -0.32, -0.52);
+  fore.rotation.x = Math.PI / 2.2;
+  const hand = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.11, 0.24), mats.palm);
+  hand.position.set(0, -0.36, -0.78);
+  g.add(upper, fore, hand);
+  g.position.set(side * 0.42, -0.22, -0.1);
+  armsGroup.add(g);
+  return g;
+}
+const leftArmMesh = buildArm(-1);
+const rightArmMesh = buildArm(1);
+
+// Decoupled Controls
+const input = { moveX: 0, moveZ: 0 };
+const joyZone = document.getElementById('left-joy-zone');
+const joyKnob = document.getElementById('left-knob');
+let joyId = null;
+
+function updateJoy(cx, cy) {
+  const r = joyZone.getBoundingClientRect();
+  const mx = r.left + r.width / 2;
+  const my = r.top + r.height / 2;
+  let dx = cx - mx, dy = cy - my;
+  const maxR = 44;
+  const d = Math.hypot(dx, dy);
+  if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
+  joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+  input.moveX = dx / maxR;
+  input.moveZ = dy / maxR;
+}
+
+joyZone.addEventListener('pointerdown', (e) => {
+  e.stopPropagation(); sfx.init();
+  joyZone.setPointerCapture(e.pointerId);
+  joyId = e.pointerId;
+  updateJoy(e.clientX, e.clientY);
+});
+joyZone.addEventListener('pointermove', (e) => {
+  if (e.pointerId === joyId) updateJoy(e.clientX, e.clientY);
+});
+const resetJoy = (e) => {
+  if (e.pointerId === joyId) {
+    joyId = null; input.moveX = 0; input.moveZ = 0;
+    joyKnob.style.transform = 'translate(0px, 0px)';
+  }
+};
+joyZone.addEventListener('pointerup', resetJoy);
+joyZone.addEventListener('pointercancel', resetJoy);
+
+const jumpBtn = document.getElementById('jump-btn');
+const triggerJump = (e) => {
+  e.preventDefault(); e.stopPropagation(); sfx.init();
+  jumpBtn.classList.add('pressed');
+  if (player.grounded || player.climbing) {
+    player.vel.y = 10.8;
+    player.grounded = false;
+    sfx.jump();
+  }
+};
+jumpBtn.addEventListener('pointerdown', triggerJump);
+jumpBtn.addEventListener('pointerup', () => jumpBtn.classList.remove('pressed'));
+jumpBtn.addEventListener('pointercancel', () => jumpBtn.classList.remove('pressed'));
+
+let lookId = null, lastX = 0, lastY = 0;
+canvas.addEventListener('pointerdown', (e) => {
+  sfx.init();
+  lookId = e.pointerId; lastX = e.clientX; lastY = e.clientY;
+});
+window.addEventListener('pointermove', (e) => {
+  if (e.pointerId === lookId) {
+    player.yaw -= (e.clientX - lastX) * 0.0048;
+    player.pitch = Math.max(-1.3, Math.min(1.3, player.pitch - (e.clientY - lastY) * 0.0042));
+    lastX = e.clientX; lastY = e.clientY;
+  }
+});
+window.addEventListener('pointerup', (e) => { if (e.pointerId === lookId) lookId = null; });
+
+const keys = {};
+window.addEventListener('keydown', (e) => {
+  if (document.activeElement.tagName === 'INPUT') return;
+  keys[e.code] = true; sfx.init();
+  if (e.code === 'Space' && (player.grounded || player.climbing)) {
+    player.vel.y = 10.8; player.grounded = false; sfx.jump();
+  }
+});
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+function resolvePlayerCollisions(pushingForward) {
+  player.grounded = false;
+  player.climbing = false;
+  const r = player.radius;
+  const halfH = player.height / 2;
+
+  for (let iter = 0; iter < 3; iter++) {
+    for (let i = 0; i < colliders.length; i++) {
+      const c = colliders[i];
+      const pMinX = player.pos.x - r, pMaxX = player.pos.x + r;
+      const pMinY = player.pos.y - halfH, pMaxY = player.pos.y + halfH;
+      const pMinZ = player.pos.z - r, pMaxZ = player.pos.z + r;
+
+      if (pMaxX <= c.min.x || pMinX >= c.max.x ||
+          pMaxY <= c.min.y || pMinY >= c.max.y ||
+          pMaxZ <= c.min.z || pMinZ >= c.max.z) continue;
+
+      const ox1 = pMaxX - c.min.x, ox2 = c.max.x - pMinX;
+      const oy1 = pMaxY - c.min.y, oy2 = c.max.y - pMinY;
+      const oz1 = pMaxZ - c.min.z, oz2 = c.max.z - pMinZ;
+
+      const minX = Math.min(ox1, ox2);
+      const minY = Math.min(oy1, oy2);
+      const minZ = Math.min(oz1, oz2);
+
+      if (minY <= minX && minY <= minZ) {
+        if (oy2 < oy1) {
+          player.pos.y = c.max.y + halfH;
+          if (c.bounce > 0) {
+            player.vel.y = c.bounce;
+            sfx.bounce();
+          } else {
+            if (player.vel.y < 0) player.vel.y = 0;
+            player.grounded = true;
+          }
+        } else {
+          player.pos.y = c.min.y - halfH;
+          if (player.vel.y > 0) player.vel.y = 0;
+        }
+      } else if (minX <= minZ) {
+        player.pos.x += (ox1 < ox2) ? -ox1 : ox2;
+        player.vel.x = 0;
+        if (pushingForward) player.climbing = true;
+      } else {
+        player.pos.z += (oz1 < oz2) ? -oz1 : oz2;
+        player.vel.z = 0;
+        if (pushingForward) player.climbing = true;
+      }
+    }
+  }
+}
+
+function respawnPlayer() {
+  player.pos.copy(SPAWN_POS);
+  player.vel.set(0, 0, 0);
+  sfx.respawn();
+}
+
+// PeerJS Multiplayer
+const myName = 'Monke-' + Math.floor(100 + Math.random() * 900);
+const remotePeers = new Map();
+let peer = null;
+let currentRoom = new URLSearchParams(window.location.search).get('room') ||
+                  Math.random().toString(36).substring(2, 7).toUpperCase();
+
+const roomInput = document.getElementById('room-input');
+const netStatus = document.getElementById('net-status');
+const playersContainer = document.getElementById('players-container');
+const playerCountSpan = document.getElementById('player-count');
+roomInput.value = currentRoom;
+
+function refreshPlayerListUI() {
+  const total = 1 + remotePeers.size;
+  const countEl = document.getElementById('player-count');
+  if (countEl) countEl.textContent = total;
+  playersContainer.innerHTML = `<div class="player-item"><span class="dot"></span><strong>${myName} (You)</strong></div>`;
+  remotePeers.forEach((p) => {
+    const div = document.createElement('div');
+    div.className = 'player-item';
+    div.innerHTML = `<span class="dot" style="background:#38bdf8"></span><span>${p.name}</span>`;
+    playersContainer.appendChild(div);
+  });
+}
+
+function createRemoteGorillaMesh(name) {
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 0.65, 6, 10), mats.fur);
+  body.position.y = 0.75; body.castShadow = true;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 12), mats.fur);
+  head.position.y = 1.45; head.castShadow = true;
+  const lArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.85, 6, 8), mats.fur);
+  lArm.position.set(-0.58, 0.72, -0.2); lArm.rotation.x = 0.4;
+  const rArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.85, 6, 8), mats.fur);
+  rArm.position.set(0.58, 0.72, -0.2); rArm.rotation.x = 0.4;
+
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(0,0,0,0.65)'; g.fillRect(16, 10, 224, 44);
+  g.fillStyle = '#86efac'; g.font = 'bold 26px sans-serif'; g.textAlign = 'center';
+  g.fillText(name, 128, 40);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c) }));
+  sprite.position.y = 2.15; sprite.scale.set(2.2, 0.55, 1);
+
+  group.add(body, head, lArm, rArm, sprite);
+  scene.add(group);
+  return group;
+}
+
+function wireConnection(conn) {
+  conn.on('open', () => {
+    conn.send({ type: 'hello', name: myName });
+  });
+  conn.on('data', (data) => {
+    if (!data || typeof data !== 'object') return;
+    if (data.type === 'hello') {
+      if (!remotePeers.has(conn.peer)) {
+        const mesh = createRemoteGorillaMesh(data.name || 'Friend');
+        remotePeers.set(conn.peer, { conn, mesh, name: data.name || 'Friend' });
+        refreshPlayerListUI();
+      }
+      conn.send({ type: 'peers', ids: Array.from(remotePeers.keys()) });
+    } else if (data.type === 'peers' && Array.isArray(data.ids)) {
+      data.ids.forEach(id => {
+        if (id !== peer.id && !remotePeers.has(id)) {
+          wireConnection(peer.connect(id));
+        }
+      });
+    } else if (data.type === 'state') {
+      const entry = remotePeers.get(conn.peer);
+      if (entry) {
+        entry.mesh.position.set(data.x, data.y - 0.75, data.z);
+        entry.mesh.rotation.y = data.yaw + Math.PI;
+      }
+    }
+  });
+  const cleanup = () => {
+    const entry = remotePeers.get(conn.peer);
+    if (entry) { scene.remove(entry.mesh); remotePeers.delete(conn.peer); refreshPlayerListUI(); }
+  };
+  conn.on('close', cleanup);
+  conn.on('error', cleanup);
+}
+
+function connectToRoom(code) {
+  currentRoom = code.trim().toUpperCase() || 'FOREST1';
+  roomInput.value = currentRoom;
+  if (peer) peer.destroy();
+  remotePeers.forEach(p => scene.remove(p.mesh));
+  remotePeers.clear();
+  refreshPlayerListUI();
+
+  if (typeof Peer === 'undefined') {
+    netStatus.textContent = `Offline / Local Mode (${currentRoom})`;
+    return;
+  }
+
+  const hostId = 'monke3d-room-' + currentRoom;
+  netStatus.textContent = `Joining room ${currentRoom}...`;
+
+  peer = new Peer(hostId);
+  peer.on('open', () => {
+    netStatus.textContent = `Hosting Room: ${currentRoom} (Ready for friends)`;
+  });
+  peer.on('connection', (conn) => wireConnection(conn));
+  peer.on('error', (err) => {
+    if (err.type === 'unavailable-id') {
+      peer = new Peer();
+      peer.on('open', () => {
+        netStatus.textContent = `Connected to Room: ${currentRoom}`;
+        wireConnection(peer.connect(hostId));
+      });
+      peer.on('connection', (conn) => wireConnection(conn));
+    } else {
+      netStatus.textContent = `Offline / Local Mode (${currentRoom})`;
+    }
+  });
+}
+
+const hudToggle = document.getElementById('hud-toggle');
+const hudBody = document.getElementById('hud-body');
+let hudExpanded = true;
+hudToggle.addEventListener('click', () => {
+  hudExpanded = !hudExpanded;
+  hudBody.classList.toggle('collapsed', !hudExpanded);
+  hudToggle.innerHTML = `${hudExpanded ? '▼' : '▶'} 🦍 MONKE ONLINE (<span id="player-count">${1 + remotePeers.size}</span>)`;
+});
+
+document.getElementById('btn-join').addEventListener('click', () => connectToRoom(roomInput.value));
+document.getElementById('btn-respawn').addEventListener('click', respawnPlayer);
+
+document.getElementById('btn-share').addEventListener('click', async () => {
+  const url = new URL(window.location.href);
+  url.searchParams.set('room', currentRoom);
+  const shareUrl = url.toString();
+  const btn = document.getElementById('btn-share');
+
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Join my Monke 3D Forest!', url: shareUrl }); return; } catch (_) {}
+  }
+  try {
+    await navigator.clipboard.writeText(shareUrl);
+    btn.textContent = '✅ Link Copied!';
+    setTimeout(() => { btn.textContent = '🔗 Share to Friend'; }, 2000);
+  } catch (_) {
+    prompt('Copy this invite link for your friend:', shareUrl);
+  }
+});
+
+connectToRoom(currentRoom);
+
+const clock = new THREE.Clock();
+let netTimer = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.04);
+  const elapsed = clock.getElapsedTime();
+
+  if (keys['ArrowLeft']) player.yaw += 2.1 * dt;
+  if (keys['ArrowRight']) player.yaw -= 2.1 * dt;
+
+  let mx = input.moveX;
+  let mz = input.moveZ;
+  if (joyId === null) {
+    mx = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0);
+    mz = (keys['KeyS'] ? 1 : 0) - (keys['KeyW'] ? 1 : 0);
+  }
+
+  const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+  const wishDir = new THREE.Vector3()
+    .addScaledVector(forward, -mz)
+    .addScaledVector(right, mx);
+
+  const moveMag = Math.min(wishDir.length(), 1);
+  if (moveMag > 0.05) wishDir.normalize();
+
+  const speed = 9.2;
+  player.vel.x = wishDir.x * speed * moveMag;
+  player.vel.z = wishDir.z * speed * moveMag;
+
+  if (player.climbing && moveMag > 0.15) {
+    player.vel.y = 7.4;
+    sfx.step('wood');
+  } else {
+    player.vel.y -= 23.0 * dt;
+  }
+
+  player.pos.addScaledVector(player.vel, dt);
+  resolvePlayerCollisions(moveMag > 0.15);
+
+  if (player.pos.y < -12 || Math.abs(player.pos.x) > MAP_LIMIT || Math.abs(player.pos.z) > MAP_LIMIT) {
+    respawnPlayer();
+  }
+
+  const horizSpeed = Math.hypot(player.vel.x, player.vel.z);
+  if (player.grounded && horizSpeed > 1.2) sfx.step('grass');
+
+  const swing = (horizSpeed > 0.4 || player.climbing) ? Math.sin(elapsed * 12) * 0.28 : Math.sin(elapsed * 2) * 0.03;
+  leftArmMesh.rotation.x = swing;
+  rightArmMesh.rotation.x = -swing;
+
+  camera.position.set(player.pos.x, player.pos.y + 0.55, player.pos.z);
+  camera.rotation.order = 'YXZ';
+  camera.rotation.y = player.yaw;
+  camera.rotation.x = player.pitch;
+
+  netTimer += dt;
+  if (netTimer >= 0.05 && remotePeers.size > 0) {
+    netTimer = 0;
+    const payload = { type: 'state', x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw };
+    remotePeers.forEach(p => { if (p.conn.open) p.conn.send(payload); });
+  }
+
+  renderer.render(scene, camera);
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+animate();
+</script>
+</body>
+</html>

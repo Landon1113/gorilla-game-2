@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Gorilla Playground 3D VR — Full Controller Push-Off Edition</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    body, html { width: 100%; height: 100%; overflow: hidden; background: #0a170f; font-family: 'Segoe UI', system-ui, sans-serif; }
+    #canvas-container { position: fixed; inset: 0; z-index: 1; }
+
+    #hud {
+      position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+      z-index: 10; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: center;
+      background: rgba(12, 26, 18, 0.8); backdrop-filter: blur(10px);
+      border: 1px solid rgba(110, 231, 135, 0.35); border-radius: 999px;
+      padding: 8px 18px; color: #e8f7ec; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    }
+    .badge { background: #16a34a; color: #fff; font-weight: 700; padding: 3px 10px; border-radius: 999px; font-size: 11px; letter-spacing: 0.5px; }
+    #speed-meter { font-variant-numeric: tabular-nums; color: #86efac; font-weight: 700; }
+
+    #controls-bar {
+      position: fixed; top: 14px; right: 14px; z-index: 10; display: flex; gap: 8px;
+    }
+    button.ui-btn {
+      background: rgba(15, 34, 23, 0.85); color: #d1fae5; border: 1px solid rgba(110, 231, 135, 0.4);
+      padding: 8px 14px; border-radius: 10px; cursor: pointer; font-weight: 600; font-size: 12px;
+      transition: all 0.15s ease; backdrop-filter: blur(6px);
+    }
+    button.ui-btn:hover { background: #1f5c37; }
+
+    #vr-status {
+      position: fixed; bottom: 86px; left: 50%; transform: translateX(-50%);
+      z-index: 20; background: rgba(10, 25, 16, 0.9); color: #bbf7d0;
+      border: 1px solid rgba(74, 222, 128, 0.45); border-radius: 12px;
+      padding: 9px 16px; font-size: 12px; text-align: center; max-width: 500px;
+    }
+
+    /* Desktop/Mobile 3D Fallback Joysticks */
+    .joy-zone {
+      position: fixed; bottom: 24px; width: 140px; height: 140px; z-index: 15;
+      border-radius: 50%; background: radial-gradient(circle, rgba(34,197,94,0.18) 0%, rgba(10,25,16,0.72) 100%);
+      border: 2px solid rgba(74, 222, 128, 0.5); box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+      touch-action: none;
+    }
+    #joy-left { left: 24px; }
+    #joy-right { right: 24px; }
+    .joy-label {
+      position: absolute; top: -22px; width: 100%; text-align: center;
+      color: #86efac; font-size: 11px; font-weight: 700; text-transform: uppercase;
+    }
+    .joy-knob {
+      position: absolute; width: 50px; height: 50px; border-radius: 50%;
+      top: 50%; left: 50%; transform: translate(-50%, -50%);
+      background: radial-gradient(circle at 35% 35%, #4ade80, #15803d);
+      border: 2px solid #bbf7d0; pointer-events: none;
+    }
+
+    #overlay {
+      position: fixed; inset: 0; z-index: 30; background: rgba(7, 17, 11, 0.9);
+      backdrop-filter: blur(8px); display: flex; flex-direction: column;
+      align-items: center; justify-content: center; text-align: center; color: #ecfdf5; padding: 24px;
+    }
+    #overlay h1 { font-size: 2.3rem; color: #4ade80; margin-bottom: 10px; }
+    #overlay p { max-width: 560px; color: #a7f3d0; line-height: 1.55; margin-bottom: 16px; font-size: 15px; }
+    #overlay .box-tip {
+      background: rgba(20, 83, 45, 0.45); border: 1px solid rgba(74, 222, 128, 0.4);
+      padding: 12px 16px; border-radius: 12px; font-size: 13px; color: #dcfce7;
+      max-width: 560px; margin-bottom: 22px; line-height: 1.5;
+    }
+    #start-btn {
+      background: linear-gradient(135deg, #22c55e, #15803d); color: #fff; border: none;
+      padding: 14px 36px; font-size: 16px; font-weight: 700; border-radius: 14px;
+      cursor: pointer; box-shadow: 0 10px 25px rgba(34, 197, 94, 0.4);
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div id="hud">
+    <span class="badge">FULL 3D WEBGL + META QUEST 2 VR</span>
+    <span>Slap controllers on ground/trees/walls to push off • Right stick = Snap Turn • A/X = Respawn</span>
+    <span id="speed-meter">0.0 m/s</span>
+  </div>
+
+  <div id="controls-bar">
+    <button class="ui-btn" id="reset-btn">Respawn at Stump</button>
+    <button class="ui-btn" id="audio-btn">Audio: ON</button>
+  </div>
+
+  <div id="vr-status">Checking Meta Quest 2 WebXR support...</div>
+
+  <div class="joy-zone" id="joy-left">
+    <div class="joy-label">2D Left Arm (WASD)</div>
+    <div class="joy-knob" id="knob-left"></div>
+  </div>
+  <div class="joy-zone" id="joy-right">
+    <div class="joy-label">2D Right Arm (Arrows)</div>
+    <div class="joy-knob" id="knob-right"></div>
+  </div>
+
+  <div id="overlay">
+    <h1>GORILLA PLAYGROUND 3D VR</h1>
+    <p>
+      True 3D WebGL with <strong>Meta Quest 2 Controller Physics</strong>: your left and right Touch controllers become green fur gorilla arms and fists that physically collide with the ground, trees, bridges, and double walls to launch you!
+    </p>
+    <div class="box-tip">
+      <strong>How to Play in Meta Quest 2:</strong><br/>
+      1. Host this file on any free HTTPS link (GitHub Pages, Netlify Drop, or Vercel) and open it in the <strong>Quest Browser</strong>.<br/>
+      2. Click the green <strong>ENTER VR</strong> button at the bottom of the screen.<br/>
+      3. Swing your physical controllers down against the ground or walls to launch! Press <strong>A / X</strong> anytime to respawn.
+    </div>
+    <button id="start-btn">Enter 3D World</button>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { VRButton } from 'three/addons/webxr/VRButton.js';
+
+    // ==========================================
+    // 1. SYNTHESIZED AUDIO (SURFACE SLAPS & WIND)
+    // ==========================================
+    class GorillaAudio {
+      constructor() {
+        this.ctx = null;
+        this.enabled = true;
+        this.windGain = null;
+        this.lastSlap = 0;
+      }
+      init() {
+        if (this.ctx) return;
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+
+        const bufSize = this.ctx.sampleRate * 2;
+        const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = 340;
+        filter.Q.value = 1.6;
+
+        this.windGain = this.ctx.createGain();
+        this.windGain.gain.value = 0.012;
+
+        src.connect(filter);
+        filter.connect(this.windGain);
+        this.windGain.connect(this.ctx.destination);
+        src.start();
+      }
+      updateWind(speed) {
+        if (!this.ctx || !this.enabled || !this.windGain) return;
+        const g = Math.min(0.16, 0.01 + speed * 0.008);
+        this.windGain.gain.setTargetAtTime(g, this.ctx.currentTime, 0.1);
+      }
+      playSlap(mat = 'grass', intensity = 0.6) {
+        if (!this.ctx || !this.enabled) return;
+        const now = this.ctx.currentTime;
+        if (now - this.lastSlap < 0.075) return;
+        this.lastSlap = now;
+
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        if (mat === 'wood') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(205 + Math.random() * 35, now);
+          osc.frequency.exponentialRampToValueAtTime(65, now + 0.11);
+        } else if (mat === 'stone') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(330 + Math.random() * 45, now);
+          osc.frequency.exponentialRampToValueAtTime(92, now + 0.09);
+        } else {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(135 + Math.random() * 25, now);
+          osc.frequency.exponentialRampToValueAtTime(42, now + 0.13);
+        }
+        gain.gain.setValueAtTime(Math.min(0.8, Math.max(0.18, intensity * 0.6)), now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.15);
+      }
+    }
+    const audio = new GorillaAudio();
+
+    // ==========================================
+    // 2. HIGH-DETAIL PROCEDURAL 3D TEXTURES
+    // ==========================================
+    function makeTexture(type) {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 512;
+      const g = c.getContext('2d');
+
+      if (type === 'grass') {
+        g.fillStyle = '#2d5a27'; g.fillRect(0, 0, 512, 512);
+        for (let i = 0; i < 14000; i++) {
+          g.fillStyle = Math.random() > 0.5 ? '#3b7532' : '#1f421b';
+          g.fillRect(Math.random() * 512, Math.random() * 512, 2, 6);
+        }
+      } else if (type === 'bark') {
+        g.fillStyle = '#4a3222'; g.fillRect(0, 0, 512, 512);
+        for (let i = 0; i < 400; i++) {
+          g.fillStyle = Math.random() > 0.5 ? '#362216' : '#61432e';
+          g.fillRect(Math.random() * 512, 0, 2 + Math.random() * 6, 512);
+        }
+      } else if (type === 'wood') {
+        g.fillStyle = '#8b5a2b'; g.fillRect(0, 0, 512, 512);
+        for (let p = 0; p < 8; p++) {
+          g.fillStyle = p % 2 === 0 ? '#7c4f24' : '#966332';
+          g.fillRect(0, p * 64, 512, 62);
+          g.fillStyle = '#3e240e';
+          g.fillRect(0, p * 64 + 62, 512, 2);
+        }
+      } else if (type === 'stone') {
+        g.fillStyle = '#5a626a'; g.fillRect(0, 0, 512, 512);
+        for (let i = 0; i < 5000; i++) {
+          const s = 75 + Math.floor(Math.random() * 45);
+          g.fillStyle = `rgb(${s},${s+3},${s+7})`;
+          g.fillRect(Math.random() * 512, Math.random() * 512, 4, 4);
+        }
+      } else if (type === 'fur') {
+        g.fillStyle = '#1f8a3b'; g.fillRect(0, 0, 512, 512);
+        for (let i = 0; i < 12000; i++) {
+          g.fillStyle = Math.random() > 0.5 ? '#28a745' : '#16692b';
+          g.fillRect(Math.random() * 512, Math.random() * 512, 2, 5);
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    }
+
+    const grassTex = makeTexture('grass'); grassTex.repeat.set(28, 28);
+    const barkTex = makeTexture('bark'); barkTex.repeat.set(2, 6);
+    const woodTex = makeTexture('wood'); woodTex.repeat.set(2, 2);
+    const stoneTex = makeTexture('stone'); stoneTex.repeat.set(4, 4);
+    const furTex = makeTexture('fur'); furTex.repeat.set(2, 2);
+
+    // ==========================================
+    // 3. THREE.JS 3D SCENE & META QUEST 2 WEBXR
+    // ==========================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#7ec8e3');
+    scene.fog = new THREE.FogExp2('#8fd3e8', 0.0085);
+
+    const camera = new THREE.PerspectiveCamera(76, window.innerWidth / window.innerHeight, 0.05, 300);
+
+    // Player Rig Group (holds VR headset camera + Left/Right Touch Controllers)
+    const playerRig = new THREE.Group();
+    playerRig.position.set(0, 0.85, -1.5); // Start right on the Spawn Stump platform
+    playerRig.add(camera);
+    scene.add(playerRig);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType('local-floor');
+    container.appendChild(renderer.domElement);
+
+    // WebXR Button & Status Indicator
+    const vrBtn = VRButton.createButton(renderer);
+    vrBtn.style.bottom = '24px';
+    vrBtn.style.zIndex = '25';
+    document.body.appendChild(vrBtn);
+
+    const vrStatus = document.getElementById('vr-status');
+    if (navigator.xr) {
+      navigator.xr.isSessionSupported('immersive-vr').then((supported) => {
+        if (supported) {
+          vrStatus.innerHTML = '<strong>Meta Quest 2 Ready!</strong> Click <strong>ENTER VR</strong> below to play with your Touch controllers.';
+        } else {
+          vrStatus.innerHTML = '3D Desktop/Mobile Mode Active (Open on Meta Quest 2 Browser over HTTPS for VR controllers).';
+        }
+      });
+    } else if (window.location.protocol === 'file:') {
+      vrStatus.innerHTML = 'Opened via <code>file://</code>. Upload to an <strong>HTTPS</strong> host (GitHub Pages / Netlify) to unlock Quest 2 VR.';
+    } else {
+      vrStatus.style.display = 'none';
+    }
+
+    // Lighting
+    scene.add(new THREE.HemisphereLight('#d9f5ff', '#2b4d23', 0.92));
+    const sunLight = new THREE.DirectionalLight('#fff2d6', 1.45);
+    sunLight.position.set(35, 65, 28);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    const d = 55;
+    sunLight.shadow.camera.left = -d; sunLight.shadow.camera.right = d;
+    sunLight.shadow.camera.top = d; sunLight.shadow.camera.bottom = -d;
+    scene.add(sunLight);
+
+    // ==========================================
+    // 4. COLLIDABLE 3D FOREST PLAYGROUND WORLD
+    // ==========================================
+    const colliders = [];
+    function addStaticBox(w, h, d, x, y, z, mat, matType = 'wood') {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+      mesh.updateMatrixWorld();
+      colliders.push({ box: new THREE.Box3().setFromObject(mesh), material: matType });
+      return mesh;
+    }
+
+    const grassMat = new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.9 });
+    const barkMat = new THREE.MeshStandardMaterial({ map: barkTex, roughness: 0.92 });
+    const woodMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.78 });
+    const stoneMat = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.85 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: '#246b29', roughness: 0.85 });
+
+    // Ground & Canyon Cliffs
+    addStaticBox(140, 2, 140, 0, -1, 0, grassMat, 'grass');
+    addStaticBox(140, 24, 4, 0, 12, -68, stoneMat, 'stone');
+    addStaticBox(140, 24, 4, 0, 12, 68, stoneMat, 'stone');
+    addStaticBox(4, 24, 140, -68, 12, 0, stoneMat, 'stone');
+    addStaticBox(4, 24, 140, 68, 12, 0, stoneMat, 'stone');
+
+    // Spawn Stump (open front for smooth exit)
+    addStaticBox(10, 0.8, 10, 0, 0.4, 0, barkMat, 'wood');
+    addStaticBox(1.2, 5.2, 10, -4.5, 2.8, 0, barkMat, 'wood');
+    addStaticBox(1.2, 5.2, 10, 4.5, 2.8, 0, barkMat, 'wood');
+    addStaticBox(10, 5.2, 1.2, 0, 2.8, 4.5, barkMat, 'wood');
+    addStaticBox(11.2, 0.8, 11.2, 0, 5.6, 0, barkMat, 'wood');
+
+    // Central Gazebo
+    addStaticBox(8, 0.5, 8, 0, 0.25, -18, woodMat, 'wood');
+    addStaticBox(0.6, 4.5, 0.6, -3.5, 2.5, -21.5, woodMat, 'wood');
+    addStaticBox(0.6, 4.5, 0.6, 3.5, 2.5, -21.5, woodMat, 'wood');
+    addStaticBox(0.6, 4.5, 0.6, -3.5, 2.5, -14.5, woodMat, 'wood');
+    addStaticBox(0.6, 4.5, 0.6, 3.5, 2.5, -14.5, woodMat, 'wood');
+    addStaticBox(9.2, 0.7, 9.2, 0, 5.0, -18, woodMat, 'wood');
+
+    // Double Walls (Pinch Climbing & Wall-Bouncing)
+    addStaticBox(1.4, 15, 12, -21, 7.5, -12, stoneMat, 'stone');
+    addStaticBox(1.4, 15, 12, -15.5, 7.5, -12, stoneMat, 'stone');
+
+    // Giant Redwood Trees & Treehouse Platforms
+    const trees = [
+      { x: 16, z: -14, h: 20 },
+      { x: -16, z: 16, h: 22 },
+      { x: 22, z: 18, h: 19 },
+      { x: -26, z: -28, h: 23 },
+      { x: 28, z: -30, h: 21 }
+    ];
+    trees.forEach((t, i) => {
+      addStaticBox(3.0, t.h, 3.0, t.x, t.h / 2, t.z, barkMat, 'wood');
+      const py = 5.5 + (i % 3) * 1.8;
+      addStaticBox(7.5, 0.6, 7.5, t.x, py, t.z, woodMat, 'wood');
+      addStaticBox(3.4, 0.6, 1.5, t.x - 2.6, 2.2, t.z, barkMat, 'wood');
+      addStaticBox(1.5, 0.6, 3.4, t.x, 4.0, t.z + 2.6, barkMat, 'wood');
+      const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(6.5, 1), leafMat);
+      canopy.position.set(t.x, t.h + 1.5, t.z);
+      scene.add(canopy);
+    });
+
+    // Sky Bridges & Stepping Rocks
+    addStaticBox(13, 0.5, 2.6, 8, 5.5, -14, woodMat, 'wood');
+    addStaticBox(2.6, 0.5, 15, 19, 6.4, 2, woodMat, 'wood');
+    addStaticBox(2.5, 2.2, 2.5, 7, 1.1, -6, stoneMat, 'stone');
+    addStaticBox(2.8, 3.0, 2.8, -8, 1.5, -8, stoneMat, 'stone');
+
+    // ==========================================
+    // 5. 3D GREEN GORILLA ARMS & TOUCH CONTROLLERS
+    // ==========================================
+    const gorillaGreenMat = new THREE.MeshStandardMaterial({ map: furTex, color: '#22c55e', roughness: 0.72 });
+    const gorillaPalmMat = new THREE.MeshStandardMaterial({ color: '#14532d', roughness: 0.85 });
+    const contactGlowMat = new THREE.MeshBasicMaterial({ color: '#86efac', transparent: true, opacity: 0.45, wireframe: true });
+
+    function buildGorillaControllerModel() {
+      const group = new THREE.Group();
+
+      // Gorilla Fist / Knuckles
+      const fist = new THREE.Mesh(new THREE.SphereGeometry(0.115, 16, 16), gorillaPalmMat);
+      fist.scale.set(1.12, 0.85, 1.25);
+      fist.castShadow = true;
+      group.add(fist);
+
+      // Contact indicator halo (lights up when hand touches a surface)
+      const glow = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 12), contactGlowMat);
+      glow.visible = false;
+      group.add(glow);
+
+      // Green Fur Forearm extending backward toward shoulder
+      const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.48, 8, 12), gorillaGreenMat);
+      forearm.rotation.x = Math.PI / 2;
+      forearm.position.set(0, 0.02, 0.32);
+      forearm.castShadow = true;
+      group.add(forearm);
+
+      return { group, glow };
+    }
+
+    // Meta Quest 2 Touch Controllers (Index 0 & 1)
+    const vrControllers = [renderer.xr.getController(0), renderer.xr.getController(1)];
+    const vrHandVisuals = [buildGorillaControllerModel(), buildGorillaControllerModel()];
+    const vrInputSources = [null, null];
+
+    vrControllers.forEach((ctrl, idx) => {
+      ctrl.add(vrHandVisuals[idx].group);
+      ctrl.addEventListener('connected', (e) => { vrInputSources[idx] = e.data; });
+      ctrl.addEventListener('disconnected', () => { vrInputSources[idx] = null; });
+      playerRig.add(ctrl);
+    });
+
+    // 2D Desktop/Mobile Fallback 3D Arms attached to camera
+    function createFallbackArm(sideSign) {
+      const shoulder = new THREE.Group();
+      shoulder.position.set(sideSign * 0.45, -0.25, -0.1);
+      const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.9, 8, 12), gorillaGreenMat);
+      forearm.position.set(0, -0.48, -0.35);
+      forearm.rotation.x = Math.PI / 3;
+      shoulder.add(forearm);
+
+      const hand = buildGorillaControllerModel();
+      hand.group.position.set(0, -0.88, -0.78);
+      shoulder.add(hand.group);
+      camera.add(shoulder);
+      return { shoulder, hand };
+    }
+    const leftFallbackArm = createFallbackArm(-1);
+    const rightFallbackArm = createFallbackArm(1);
+
+    // ==========================================
+    // 6. 2D FALLBACK JOYSTICKS & KEYBOARD
+    // ==========================================
+    const leftInput = { x: 0, y: 0, active: false };
+    const rightInput = { x: 0, y: 0, active: false };
+
+    function setupJoystick(zoneId, knobId, state) {
+      const zone = document.getElementById(zoneId);
+      const knob = document.getElementById(knobId);
+      const maxR = 45;
+      let pid = null;
+      function update(e) {
+        const r = zone.getBoundingClientRect();
+        let dx = e.clientX - (r.left + r.width / 2);
+        let dy = e.clientY - (r.top + r.height / 2);
+        const d = Math.hypot(dx, dy);
+        if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
+        knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+        state.x = dx / maxR; state.y = dy / maxR; state.active = d > 4;
+      }
+      zone.addEventListener('pointerdown', (e) => {
+        e.stopPropagation(); pid = e.pointerId; zone.setPointerCapture(pid); update(e);
+      });
+      zone.addEventListener('pointermove', (e) => { if (e.pointerId === pid) update(e); });
+      const end = (e) => {
+        if (e.pointerId !== pid) return;
+        pid = null; knob.style.transform = 'translate(-50%, -50%)';
+        state.x = 0; state.y = 0; state.active = false;
+      };
+      zone.addEventListener('pointerup', end);
+      zone.addEventListener('pointercancel', end);
+    }
+    setupJoystick('joy-left', 'knob-left', leftInput);
+    setupJoystick('joy-right', 'knob-right', rightInput);
+
+    const keys = {};
+    window.addEventListener('keydown', (e) => { keys[e.code] = true; });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    let yaw2D = 0, pitch2D = -0.15, isLooking = false, prevPtr = { x: 0, y: 0 };
+    window.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.joy-zone') || e.target.closest('button') || e.target.closest('#overlay')) return;
+      isLooking = true; prevPtr = { x: e.clientX, y: e.clientY };
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!isLooking) return;
+      yaw2D -= (e.clientX - prevPtr.x) * 0.0045;
+      pitch2D = Math.max(-1.25, Math.min(1.25, pitch2D - (e.clientY - prevPtr.y) * 0.0045));
+      prevPtr = { x: e.clientX, y: e.clientY };
+    });
+    window.addEventListener('pointerup', () => { isLooking = false; });
+
+    // ==========================================
+    // 7. TRUE 3D CONTROLLER PUSH-OFF PHYSICS
+    // ==========================================
+    const playerVel = new THREE.Vector3(0, 0, 0);
+    let grounded = false;
+    let snapTurnCooldown = 0;
+
+    // Previous controller positions in playerRig local space
+    const prevCtrlLocal = [new THREE.Vector3(), new THREE.Vector3()];
+    let vrInitialized = false;
+
+    function pulseHaptics(source, strength = 0.65, duration = 45) {
+      if (!source || !source.gamepad || !source.gamepad.hapticActuators) return;
+      const act = source.gamepad.hapticActuators[0];
+      if (act && act.pulse) act.pulse(Math.min(1.0, strength), duration);
+    }
+
+    function checkHandContact(worldPos, radius = 0.17) {
+      const sphere = new THREE.Sphere(worldPos, radius);
+      for (let i = 0; i < colliders.length; i++) {
+        if (colliders[i].box.intersectsSphere(sphere)) {
+          return colliders[i].material;
+        }
+      }
+      return null;
+    }
+
+    function resolveRigCollisions(isVR) {
+      grounded = false;
+      const headWorld = new THREE.Vector3();
+      camera.getWorldPosition(headWorld);
+
+      const feetY = isVR ? playerRig.position.y : (playerRig.position.y + camera.position.y - 1.4);
+      const topY = headWorld.y + 0.18;
+      const r = 0.36;
+
+      for (let i = 0; i < colliders.length; i++) {
+        const b = colliders[i].box;
+        if (headWorld.x + r > b.min.x && headWorld.x - r < b.max.x &&
+            headWorld.z + r > b.min.z && headWorld.z - r < b.max.z &&
+            topY > b.min.y && feetY < b.max.y) {
+
+          const overlapTop = b.max.y - feetY;
+          const overlapBot = topY - b.min.y;
+          const overlapL = (headWorld.x + r) - b.min.x;
+          const overlapR = b.max.x - (headWorld.x - r);
+          const overlapF = (headWorld.z + r) - b.min.z;
+          const overlapB = b.max.z - (headWorld.z - r);
+
+          const minO = Math.min(overlapTop, overlapBot, overlapL, overlapR, overlapF, overlapB);
+          if (minO === overlapTop && playerVel.y <= 0) {
+            playerRig.position.y += overlapTop;
+            playerVel.y = 0;
+            grounded = true;
+          } else if (minO === overlapBot && playerVel.y > 0) {
+            playerRig.position.y -= overlapBot;
+            playerVel.y = 0;
+          } else if (minO === overlapL) {
+            playerRig.position.x -= overlapL;
+            playerVel.x = 0;
+          } else if (minO === overlapR) {
+            playerRig.position.x += overlapR;
+            playerVel.x = 0;
+          } else if (minO === overlapF) {
+            playerRig.position.z -= overlapF;
+            playerVel.z = 0;
+          } else if (minO === overlapB) {
+            playerRig.position.z += overlapB;
+            playerVel.z = 0;
+          }
+        }
+      }
+    }
+
+    function respawnAtStump() {
+      playerRig.position.set(0, 0.85, -1.5);
+      playerVel.set(0, 0, 0);
+    }
+
+    // ==========================================
+    // 8. MAIN 3D WEBXR RENDER & PHYSICS LOOP
+    // ==========================================
+    const clock = new THREE.Clock();
+    const speedMeter = document.getElementById('speed-meter');
+
+    renderer.setAnimationLoop(() => {
+      const dt = Math.min(clock.getDelta(), 0.033);
+      const isVR = renderer.xr.isPresenting;
+
+      document.getElementById('joy-left').style.display = isVR ? 'none' : 'block';
+      document.getElementById('joy-right').style.display = isVR ? 'none' : 'block';
+      leftFallbackArm.shoulder.visible = !isVR;
+      rightFallbackArm.shoulder.visible = !isVR;
+
+      if (isVR) {
+        // META QUEST 2 FULL CONTROLLER LOCOMOTION
+        playerRig.updateMatrixWorld(true);
+
+        if (snapTurnCooldown > 0) snapTurnCooldown -= dt;
+
+        // Read Quest Touch Thumbsticks & A/X Buttons
+        for (let i = 0; i < 2; i++) {
+          const src = vrInputSources[i];
+          if (!src || !src.gamepad) continue;
+
+          // A button (right controller) or X button (left controller) to Respawn
+          if (src.gamepad.buttons[4] && src.gamepad.buttons[4].pressed) {
+            respawnAtStump();
+          }
+
+          // Right controller thumbstick for 45-degree snap turning
+          if (src.handedness === 'right' && src.gamepad.axes.length >= 4) {
+            const stickX = src.gamepad.axes[2];
+            if (Math.abs(stickX) > 0.7 && snapTurnCooldown <= 0) {
+              playerRig.rotation.y -= Math.sign(stickX) * (Math.PI / 4);
+              snapTurnCooldown = 0.28;
+            }
+          }
+        }
+
+        if (!vrInitialized) {
+          prevCtrlLocal[0].copy(vrControllers[0].position);
+          prevCtrlLocal[1].copy(vrControllers[1].position);
+          vrInitialized = true;
+        }
+
+        let anyControllerPushing = false;
+
+        for (let i = 0; i < 2; i++) {
+          const ctrl = vrControllers[i];
+          const handWorldPos = new THREE.Vector3();
+          ctrl.getWorldPosition(handWorldPos);
+
+          // Local controller movement relative to player's body
+          const localDelta = new THREE.Vector3().subVectors(ctrl.position, prevCtrlLocal[i]);
+          prevCtrlLocal[i].copy(ctrl.position);
+
+          const hitMat = checkHandContact(handWorldPos, 0.17);
+          vrHandVisuals[i].glow.visible = Boolean(hitMat);
+
+          if (hitMat && localDelta.length() > 0.0015) {
+            anyControllerPushing = true;
+
+            // Convert hand velocity into world space and invert to launch the gorilla body!
+            const handWorldVel = localDelta.clone().divideScalar(dt).applyQuaternion(playerRig.quaternion);
+            const launchVel = handWorldVel.multiplyScalar(-1.35);
+
+            // Smoothly apply launch impulse (authentic Gorilla Tag momentum feel)
+            playerVel.lerp(launchVel, 0.5);
+
+            audio.playSlap(hitMat, launchVel.length() * 0.14);
+            pulseHaptics(vrInputSources[i], Math.min(1.0, launchVel.length() * 0.18), 45);
+          }
+        }
+
+        // Anti-idle jump lock: standing still with controllers idle prevents micro-bounces
+        if (grounded && !anyControllerPushing && playerVel.length() < 0.25) {
+          playerVel.set(0, 0, 0);
+        } else {
+          playerVel.y -= 9.8 * dt;
+        }
+
+        const damp = grounded ? (anyControllerPushing ? 0.94 : 0.78) : 0.992;
+        playerVel.x *= damp;
+        playerVel.z *= damp;
+
+        if (playerVel.length() > 17) playerVel.setLength(17);
+        playerRig.position.addScaledVector(playerVel, dt);
+        resolveRigCollisions(true);
+
+      } else {
+        // 3D DESKTOP / MOBILE FALLBACK MODE
+        camera.position.set(0, 1.55, 0);
+        const turnKey = (keys['KeyE'] ? 1 : 0) - (keys['KeyQ'] ? 1 : 0);
+        yaw2D -= turnKey * 2.1 * dt;
+        camera.rotation.order = 'YXZ';
+        camera.rotation.y = yaw2D;
+        camera.rotation.x = pitch2D;
+
+        let lx = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0);
+        let ly = (keys['KeyS'] ? 1 : 0) - (keys['KeyW'] ? 1 : 0);
+        if (lx || ly) { leftInput.x = lx; leftInput.y = ly; leftInput.active = true; }
+        else if (!leftInput.active) { leftInput.x = 0; leftInput.y = 0; }
+
+        let rx = (keys['ArrowRight'] ? 1 : 0) - (keys['ArrowLeft'] ? 1 : 0);
+        let ry = (keys['ArrowDown'] ? 1 : 0) - (keys['ArrowUp'] ? 1 : 0);
+        if (rx || ry) { rightInput.x = rx; rightInput.y = ry; rightInput.active = true; }
+        else if (!rightInput.active) { rightInput.x = 0; rightInput.y = 0; }
+
+        leftFallbackArm.shoulder.rotation.x = -leftInput.y * 0.65 - Math.abs(leftInput.y) * 0.4;
+        leftFallbackArm.shoulder.rotation.z = -leftInput.x * 0.5;
+        rightFallbackArm.shoulder.rotation.x = -rightInput.y * 0.65 - Math.abs(rightInput.y) * 0.4;
+        rightFallbackArm.shoulder.rotation.z = -rightInput.x * 0.5;
+
+        const anyInput = leftInput.active || rightInput.active;
+        if (grounded && !anyInput && playerVel.length() < 0.3) {
+          playerVel.set(0, 0, 0);
+        } else {
+          playerVel.y -= 18.0 * dt;
+        }
+
+        const forward = new THREE.Vector3(-Math.sin(yaw2D), 0, -Math.cos(yaw2D));
+        const right = new THREE.Vector3(Math.cos(yaw2D), 0, -Math.sin(yaw2D));
+
+        [leftInput, rightInput].forEach((inp) => {
+          if (!inp.active) return;
+          const mag = Math.hypot(inp.x, inp.y);
+          if (mag > 0.1 && grounded) {
+            playerVel.addScaledVector(forward, -inp.y * 18.0 * dt);
+            playerVel.addScaledVector(right, inp.x * 14.0 * dt);
+            playerVel.y = Math.max(playerVel.y, 4.8 * mag);
+            audio.playSlap('grass', mag * 0.6);
+          }
+        });
+
+        const damp = grounded ? (anyInput ? 0.91 : 0.72) : 0.985;
+        playerVel.x *= damp;
+        playerVel.z *= damp;
+        playerRig.position.addScaledVector(playerVel, dt);
+        resolveRigCollisions(false);
+      }
+
+      const spd = playerVel.length();
+      speedMeter.textContent = `${spd.toFixed(1)} m/s`;
+      audio.updateWind(spd);
+
+      renderer.render(scene, camera);
+    });
+
+    // ==========================================
+    // 9. UI CONTROLS
+    // ==========================================
+    document.getElementById('start-btn').addEventListener('click', () => {
+      document.getElementById('overlay').style.display = 'none';
+      audio.init();
+    });
+
+    document.getElementById('reset-btn').addEventListener('click', respawnAtStump);
+
+    document.getElementById('audio-btn').addEventListener('click', (e) => {
+      audio.init();
+      audio.enabled = !audio.enabled;
+      e.target.textContent = `Audio: ${audio.enabled ? 'ON' : 'OFF'}`;
+      if (!audio.enabled && audio.windGain) audio.windGain.gain.value = 0;
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
